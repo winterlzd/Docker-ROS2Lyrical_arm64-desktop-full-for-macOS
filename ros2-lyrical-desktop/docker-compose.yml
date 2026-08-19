@@ -1,0 +1,65 @@
+# docker-compose.yml — Apple Silicon Mac + OrbStack / Docker Desktop
+# 用法：
+#   docker compose run --rm ros2-lyrical-desktop          # 进入交互式 shell
+#   docker compose run --rm ros2-lyrical-desktop rviz2   # 直接启动 RViz2
+#   docker compose run --rm ros2-lyrical-desktop bash -c "ros2 run turtlesim turtlesim_node"
+#
+# 自定义挂载：在项目根目录修改下面 volumes: 段即可。
+
+services:
+  ros2-lyrical-desktop:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      platforms:
+        - linux/arm64
+    image: ros2-lyrical-desktop:arm64
+    container_name: ros2-lyrical
+    # ---- 网络 ----
+    # 用 host 网络模式避免 DDS 多播跨网段的麻烦；如需严格隔离可改为默认 bridge
+    network_mode: host
+
+    # ---- 环境变量 ----
+    environment:
+      # XQuartz 在 macOS 宿主机上的 DISPLAY
+      # Docker Desktop / OrbStack 已把 host.docker.internal 指向宿主机回环，
+      # 容器内 X11 客户端会通过 6000 端口连到 XQuartz。
+      - DISPLAY=host.docker.internal:0
+      - QT_X11_NO_MITSHM=1
+      - XDG_RUNTIME_DIR=/tmp/runtime-root
+      # Mesa 软件渲染（避免 macOS 上 OpenGL 兼容问题；如果有 GPU 转发可改为 0）
+      - LIBGL_ALWAYS_SOFTWARE=1
+      # ROS 域 ID，多机协作时确保相同
+      - ROS_DOMAIN_ID=0
+      # 让 Gazebo / RViz 不那么唠叨
+      - QT_LOGGING_RULES=*.debug=false;qt.qpa.*=false
+      - LC_ALL=en_US.UTF-8
+      - LANG=en_US.UTF-8
+
+    # ---- 挂载 ----
+    volumes:
+      # X11 socket
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      # XQuartz 的鉴权文件（Xauthority）
+      - ${HOME}/.Xauthority:/root/.Xauthority:ro
+      # ROS 工作空间持久化（容器删了代码不丢）
+      - ./ros_ws:/root/ros_ws
+      # 时间同步
+      - /etc/localtime:/etc/localtime:ro
+
+    # ---- 权限 ----
+    # privileged 给予完整设备访问，方便后面挂 USB 相机 / 串口
+    privileged: true
+    # 把当前用户映射到容器内 ros 用户，避免文件归属问题
+    user: "0:0"
+
+    # 交互终端
+    tty: true
+    stdin_open: true
+
+    # 自动 restart 仅在 daemon 模式下生效；用 run 不会重启
+    restart: "no"
+
+    # Apple Silicon 上默认 arm64 平台，可省略 platforms 字段
+    # platforms:
+    #   - linux/arm64
